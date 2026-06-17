@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCM Blockchain — Lacak Perjalanan Produk</title>
+  <meta name="description" content="Lacak perjalanan produk secara transparan di blockchain Ethereum.">
+  <link rel="stylesheet" href="/assets/style.css?v=2">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+</head>
+
+<body>
+
+  <header class="app-header">
+    <div class="header-left">
+      <a href="/" class="header-logo">
+        <span class="logo-text" style="font-weight: 800; font-size: 1.3rem; letter-spacing: -0.5px;">SCM
+          Blockchain</span>
+      </a>
+      <nav class="main-nav" id="main-nav"></nav>
+    </div>
+    <div class="header-right" id="header-right"></div>
+  </header>
+
+  <div class="page-wrapper">
+
+    <!-- Form pencarian -->
+    <div class="card" id="search-card">
+      <h2 class="card-title">Lacak Perjalanan Produk</h2>
+      <p style="font-size:0.875rem; color:var(--text-muted); margin-bottom:1.5rem;">
+        Masukkan ID Produk untuk melihat riwayat perjalanan langsung dari Blockchain secara transparan dan tidak dapat
+        dimanipulasi.
+      </p>
+      <div id="alert-box"></div>
+      <div class="form-group">
+        <label for="product-id-input">ID Produk (UUID)</label>
+        <input type="text" id="product-id-input" class="form-control"
+          placeholder="Contoh: 550e8400-e29b-41d4-a716-446655440000" onkeydown="if(event.key==='Enter') loadTimeline()">
+      </div>
+      <button id="btn-search" class="btn btn-primary btn-block" onclick="loadTimeline()">
+        Cari Riwayat Produk
+      </button>
+      <div style="margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
+        <div id="scan-controls" style="display:flex; flex-direction:column; gap:0.75rem;">
+          <button id="btn-start" class="btn btn-success btn-block" onclick="startPublicScan()"
+            style="font-size:1rem; padding:0.875rem;">
+            Mulai Scan Kamera
+          </button>
+          <div style="text-align:center; margin:0.15rem 0;">
+            <span style="font-size:0.8rem; color:var(--text-muted); font-weight:600;">— ATAU —</span>
+          </div>
+          <div class="file-upload-wrapper">
+            <label for="qr-file-input" class="btn btn-secondary btn-block"
+              style="display:flex; align-items:center; justify-content:center; gap:0.5rem; padding:0.875rem; cursor:pointer; background:var(--surface-2); border:1.5px dashed var(--border); border-radius:var(--radius-sm); font-size:0.95rem; font-weight:600; color:var(--text); width:100%; box-sizing:border-box;">
+              Pilih / Unggah Gambar QR Code
+            </label>
+            <input type="file" id="qr-file-input" accept="image/*" style="display:none;"
+              onchange="handleFileSelect(event)">
+          </div>
+        </div>
+
+        <!-- Area scanner -->
+        <div id="scanner-area" style="display:none; margin-top:1rem;">
+          <div id="public-reader" style="border-radius:12px; overflow:hidden;"></div>
+          <button onclick="stopPublicScan()" class="btn btn-secondary btn-block"
+            style="margin-top:0.75rem; background:rgba(255,255,255,0.15); color:white; border:none;">
+            Tutup Kamera
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hasil timeline -->
+    <div id="result-box" style="display:none">
+      <div class="card">
+        <h2 class="card-title">Riwayat Perjalanan Produk</h2>
+        <div id="product-info" style="margin-bottom:1.5rem"></div>
+        <div id="timeline-container"></div>
+      </div>
+      <button onclick="resetSearch()" class="btn btn-secondary btn-block" style="margin-top:0">
+        Cari Produk Lain
+      </button>
+    </div>
+
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    renderNav();
+
+    // Auto-load dari URL query param ?id=<uuid>
+    const urlParams = new URLSearchParams(window.location.search);
+    const productIdFromURL = urlParams.get('id');
+    if (productIdFromURL) {
+      document.getElementById('product-id-input').value = productIdFromURL;
+      loadTimeline();
+    }
+
+    let html5QrcodeScanner = null;
+
+    function startPublicScan() {
+      document.getElementById('scanner-area').style.display = 'block';
+      document.getElementById('scan-controls').style.display = 'none';
+
+      html5QrcodeScanner = new Html5Qrcode("public-reader");
+      html5QrcodeScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: 250 },
+        async (decodedText) => {
+          stopPublicScan();
+          await handleTrackInput(decodedText);
+        },
+        (errorMessage) => {
+          // Abaikan error pemindaian kamera biasa
+        }
+      ).catch(err => {
+        showAlert('alert-box', 'Gagal membuka kamera: ' + err, 'error');
+        stopPublicScan();
+      });
+    }
+
+    function stopPublicScan() {
+      if (html5QrcodeScanner) {
+        html5QrcodeScanner.stop().then(() => {
+          document.getElementById('scanner-area').style.display = 'none';
+          document.getElementById('scan-controls').style.display = 'block';
+        }).catch(err => {
+          console.error("Gagal menghentikan scanner: ", err);
+        });
+      } else {
+        document.getElementById('scanner-area').style.display = 'none';
+        document.getElementById('scan-controls').style.display = 'block';
+      }
+    }
+
+    async function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      clearAlert('alert-box');
+      setLoading('btn-search', true, 'Memindai file gambar...');
+
+      // Buat reader temporer untuk memindai file gambar secara lokal di browser
+      const html5QrCode = new Html5Qrcode("public-reader");
+      try {
+        const decodedText = await html5QrCode.scanFile(file, false);
+        await handleTrackInput(decodedText);
+      } catch (err) {
+        showAlert('alert-box', 'Gagal memindai gambar: QR Code tidak terdeteksi. Pastikan file gambar Anda berkualitas baik dan memiliki QR Code yang jelas.', 'error');
+      } finally {
+        setLoading('btn-search', false);
+        // Reset input agar bisa upload file yang sama jika diinginkan
+        event.target.value = '';
+      }
+    }
+
+    function isUUID(str) {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      return uuidRegex.test(str.trim());
+    }
+
+    async function handleTrackInput(inputStr) {
+      const cleanStr = inputStr.trim();
+      if (!cleanStr) {
+        showAlert('alert-box', 'Mohon masukkan ID Produk atau lakukan scan QR Code.', 'error');
+        return;
+      }
+
+      clearAlert('alert-box');
+      setLoading('btn-search', true, 'Memproses data pelacakan...');
+
+      try {
+        let productId = cleanStr;
+        if (!isUUID(cleanStr)) {
+          // Anggap sebagai QR Payload terenkripsi, minta decode di backend publik
+          const data = await apiFetch('/api/v1/public/decode-qr', {
+            method: 'POST',
+            body: JSON.stringify({ qr_payload: cleanStr }),
+          });
+          productId = data.product_id;
+        }
+        document.getElementById('product-id-input').value = productId;
+        await loadTimelineForId(productId);
+      } catch (err) {
+        showAlert('alert-box', 'Gagal memproses data pelacakan: ' + err.message, 'error');
+        setLoading('btn-search', false);
+      }
+    }
+
+    async function loadTimeline() {
+      const val = document.getElementById('product-id-input').value.trim();
+      await handleTrackInput(val);
+    }
+
+    async function loadTimelineForId(productId) {
+      clearAlert('alert-box');
+      setLoading('btn-search', true, 'Memuat dari Blockchain...');
+
+      try {
+        const rpcUrl = '';  // Konfigurasi RPC URL di sini
+        const contractAddress = '';  // Konfigurasi Contract Address di sini
+
+        if (!rpcUrl || !contractAddress) {
+          showAlert('alert-box',
+            'Blockchain belum terhubung. Timeline akan tersedia setelah konfigurasi RPC URL dan Contract Address selesai.',
+            'info');
+          setLoading('btn-search', false);
+          return;
+        }
+
+        const ABI = [
+          "function getProductHistory(string productId) view returns (string productName, string producerId, int256 originLat, int256 originLon, string currentDistributorId, int256[] historyLats, int256[] historyLons, uint256[] historyTimestamps, string[] historyDistributors)"
+        ];
+
+        const provider = new ethers.JsonRpcProvider(rpcUrl);
+        const contract = new ethers.Contract(contractAddress, ABI, provider);
+
+        // Langsung panggil getProductHistory menggunakan raw string (bukan bytes32)
+        const data = await contract.getProductHistory(productId);
+
+        const productName = data[0];
+        const producerId = data[1];
+        const originLat = data[2];
+        const originLon = data[3];
+        const currentDistributorId = data[4];
+        
+        // Rekonstruksi array history dari 4 array terpisah yang dikirim Blockchain
+        const historyLats = data[5];
+        const historyLons = data[6];
+        const historyTimestamps = data[7];
+        const historyDistributors = data[8];
+
+        const history = [];
+        for (let i = 0; i < historyLats.length; i++) {
+          history.push({
+            latitude: historyLats[i],
+            longitude: historyLons[i],
+            timestamp: historyTimestamps[i],
+            distributorId: historyDistributors[i]
+          });
+        }
+
+        // Helper untuk mengubah representasi uint256 Two's Complement kembali ke signed int koordinat GPS
+        function toSigned256(x) {
+          const bi = BigInt(x);
+          return bi >= 2n ** 255n ? bi - 2n ** 256n : bi;
+        }
+
+        const originLatDecimal = Number(toSigned256(originLat)) / 1e8;
+        const originLonDecimal = Number(toSigned256(originLon)) / 1e8;
+
+        // Ambil data dari database untuk mendapatkan timestamp pendaftaran (registered_at)
+        let dbProduct = null;
+        try {
+          dbProduct = await apiFetch(`/api/v1/public/products/${productId}`);
+        } catch (err) {
+          console.warn("Gagal mengambil data produk dari database:", err.message);
+        }
+
+        const regTime = dbProduct && dbProduct.registered_at 
+          ? new Date(dbProduct.registered_at).toLocaleString('id-ID') 
+          : '—';
+
+        document.getElementById('product-info').innerHTML = `
+          <div class="info-row"><span class="info-label">Nama Produk</span><span class="info-value">${productName}</span></div>
+          <div class="info-row"><span class="info-label">ID Produk</span><span class="info-value" style="font-size:0.78rem;font-family:monospace">${productId}</span></div>
+          <div class="info-row"><span class="info-label">Produsen ID</span><span class="info-value" style="font-size:0.78rem;font-family:monospace">${producerId}</span></div>
+          <div class="info-row"><span class="info-label">Waktu Pendaftaran</span><span class="info-value">${regTime}</span></div>
+          <div class="info-row"><span class="info-label">Koordinat Asal (Origin)</span><span class="info-value" style="font-family:monospace">${originLatDecimal.toFixed(6)}, ${originLonDecimal.toFixed(6)}</span></div>
+          <div class="info-row"><span class="info-label">Titik Persinggahan</span><span class="info-value"><span class="badge badge-blue">${history.length} Checkpoint</span></span></div>
+        `;
+
+        const timelineEl = document.getElementById('timeline-container');
+
+        if (history.length === 0) {
+          timelineEl.innerHTML = '<div class="alert alert-info">Belum ada riwayat pemindaian untuk produk ini di sepanjang perjalanan.</div>';
+        } else {
+          // Urutkan checkpoint dari yang terbaru ke terlama
+          const sorted = [...history].sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
+          timelineEl.innerHTML = '<div class="timeline">' + sorted.map((record, i) => {
+            const lat = Number(toSigned256(record.latitude)) / 1e8;
+            const lng = Number(toSigned256(record.longitude)) / 1e8;
+            const time = new Date(Number(record.timestamp) * 1000).toLocaleString('id-ID');
+            const dist = record.distributorId;
+            return `
+              <div class="timeline-item">
+                <div class="timeline-card">
+                  <h4>Checkpoint Lokasi</h4>
+                  <p style="margin-bottom:0.25rem;">Petugas/Distributor: <span style="font-family:monospace; font-size:0.8rem;">${dist}</span></p>
+                  <p>Koordinat: <span style="font-family:monospace">${lat.toFixed(6)}, ${lng.toFixed(6)}</span></p>
+                  <p class="ts">${time}</p>
+                </div>
+              </div>`;
+          }).join('') + '</div>';
+        }
+
+        document.getElementById('search-card').style.display = 'none';
+        document.getElementById('result-box').style.display = 'block';
+
+      } catch (err) {
+        showAlert('alert-box', 'Gagal memuat dari Blockchain: ' + err.message, 'error');
+      } finally {
+        setLoading('btn-search', false);
+      }
+    }
+
+    function resetSearch() {
+      document.getElementById('result-box').style.display = 'none';
+      document.getElementById('search-card').style.display = 'block';
+      document.getElementById('product-id-input').value = '';
+      clearAlert('alert-box');
+      // Hapus query param dari URL
+      history.pushState({}, '', '/timeline');
+    }
+  </script>
+</body>
+
+</html>

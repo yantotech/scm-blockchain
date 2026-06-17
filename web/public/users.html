@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCM Blockchain — Kelola Distributor</title>
+  <link rel="stylesheet" href="/assets/style.css?v=2">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-left">
+    <a href="/dashboard" class="header-logo">
+      <span class="logo-text" style="font-weight: 800; font-size: 1.3rem; letter-spacing: -0.5px;">SCM Blockchain</span>
+    </a>
+    <nav class="main-nav" id="main-nav"></nav>
+  </div>
+  <div class="header-right" id="header-right"></div>
+</header>
+
+<div class="page-wrapper">
+
+  <!-- Form Tambah Distributor -->
+  <div class="card">
+    <h2 class="card-title">Tambah Distributor Baru</h2>
+    <div id="alert-box"></div>
+    <form id="create-user-form">
+      <div class="form-group">
+        <label for="username">Nama Pengguna Distributor</label>
+        <input type="text" id="username" class="form-control" placeholder="Contoh: dist_jakarta_01" required>
+      </div>
+      <div class="form-group">
+        <label for="password">Kata Sandi</label>
+        <input type="password" id="password" class="form-control" placeholder="Minimal 6 karakter" required>
+      </div>
+      <button type="submit" id="btn-create" class="btn btn-primary btn-block">Buat Akun Distributor</button>
+    </form>
+  </div>
+
+  <!-- Daftar Distributor -->
+  <div class="card">
+    <h2 class="card-title">Daftar Distributor Terdaftar</h2>
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Status Perangkat</th>
+            <th>Device ID</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="distributor-list">
+          <tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script src="/assets/app.js"></script>
+<script>
+  if (!requireAuth('PRODUCER')) { /* stop */ }
+  renderNav();
+
+  async function loadDistributors() {
+    try {
+      const data = await apiFetch('/api/v1/users/distributors');
+      const tbody = document.getElementById('distributor-list');
+      const users = data.data || [];
+
+      if (users.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada distributor terdaftar.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = users.map(user => `
+        <tr>
+          <td><strong>${user.username}</strong></td>
+          <td>
+            ${user.registered_device_id
+              ? '<span class="badge badge-success">Terikat</span>'
+              : '<span class="badge badge-secondary">Menunggu Scan Pertama</span>'}
+          </td>
+          <td style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);">
+            ${user.registered_device_id
+              ? user.registered_device_id.substring(0, 20) + '...'
+              : '<span style="color:var(--text-light)">—</span>'}
+          </td>
+          <td>
+            ${user.registered_device_id
+              ? `<button onclick="resetDevice('${user.id}', '${user.username}')" class="btn btn-sm btn-danger">Reset Perangkat</button>`
+              : '<span style="color:var(--text-light); font-size:0.85rem;">—</span>'}
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      document.getElementById('distributor-list').innerHTML =
+        `<tr><td colspan="4" style="color:var(--danger); text-align:center; padding:2rem;">Gagal memuat: ${err.message}</td></tr>`;
+    }
+  }
+
+  document.getElementById('create-user-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    clearAlert('alert-box');
+    setLoading('btn-create', true, 'Membuat akun...');
+
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      await apiFetch('/api/v1/users/create', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      showAlert('alert-box', `Akun distributor "${username}" berhasil dibuat!`, 'success');
+      document.getElementById('create-user-form').reset();
+      loadDistributors();
+    } catch (err) {
+      showAlert('alert-box', err.message, 'error');
+    } finally {
+      setLoading('btn-create', false);
+    }
+  });
+
+  async function resetDevice(userId, username) {
+    if (!confirm(`Reset perangkat untuk "${username}"?\n\nDistributor harus scan ulang di HP baru untuk melakukan binding kembali.`)) return;
+
+    try {
+      await apiFetch('/api/v1/devices/reset', {
+        method: 'POST',
+        body: JSON.stringify({ distributor_id: userId }),
+      });
+      showAlert('alert-box', `Perangkat ${username} berhasil di-reset. Distributor dapat menggunakan HP baru.`, 'success');
+      loadDistributors();
+    } catch (err) {
+      showAlert('alert-box', 'Gagal mereset perangkat: ' + err.message, 'error');
+    }
+  }
+
+  loadDistributors();
+</script>
+</body>
+</html>

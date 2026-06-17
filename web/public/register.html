@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCM Blockchain — Pendaftaran Produk</title>
+  <link rel="stylesheet" href="/assets/style.css?v=2">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-left">
+    <a href="/dashboard" class="header-logo">
+      <span class="logo-text" style="font-weight: 800; font-size: 1.3rem; letter-spacing: -0.5px;">SCM Blockchain</span>
+    </a>
+    <nav class="main-nav" id="main-nav"></nav>
+  </div>
+  <div class="header-right" id="header-right"></div>
+</header>
+
+<div class="page-wrapper">
+  <div class="card">
+    <h2 class="card-title">Pendaftaran Produk Baru</h2>
+    <div id="alert-box"></div>
+
+    <form id="register-form">
+      <div class="form-group">
+        <label for="product-name">Nama Produk</label>
+        <input type="text" id="product-name" class="form-control"
+               placeholder="Contoh: Kopi Arabica Grade A — Batch 2026" required>
+      </div>
+      <div class="form-group">
+        <label>Lokasi Asal Produksi (GPS Otomatis)</label>
+        <input type="text" id="gps-display" class="form-control"
+               value="Sedang mengambil lokasi..." disabled>
+        <input type="hidden" id="gps-lat">
+        <input type="hidden" id="gps-lng">
+      </div>
+      <button type="submit" id="btn-register" class="btn btn-primary btn-block" disabled>
+        Daftarkan Produk ke Blockchain
+      </button>
+    </form>
+  </div>
+
+  <!-- Hasil registrasi -->
+  <div id="result-box" style="display:none">
+    <div class="card">
+      <h2 class="card-title">Produk Berhasil Didaftarkan</h2>
+      <div id="result-info"></div>
+      <div id="qr-box" class="qr-box" style="display:none">
+        <p style="font-size:0.875rem; color:var(--text-muted); font-weight:500;">QR Code Produk — Tempel pada kemasan</p>
+        <img id="qr-img" src="" alt="QR Code Produk">
+        <p class="product-id" id="qr-product-id"></p>
+        <a id="qr-download" href="#" class="btn btn-primary" download style="margin-top:0.5rem;">Unduh QR Code</a>
+      </div>
+      <button onclick="resetForm()" class="btn btn-secondary btn-block" style="margin-top:1.25rem;">
+        Daftarkan Produk Lain
+      </button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/app.js?v=3"></script>
+<script>
+  if (!requireAuth('PRODUCER')) { /* stop */ }
+  renderNav();
+
+  // Ambil GPS saat halaman dimuat
+  (async () => {
+    try {
+      const pos = await getCurrentPosition();
+      document.getElementById('gps-lat').value = pos.latitude;
+      document.getElementById('gps-lng').value = pos.longitude;
+      document.getElementById('gps-display').value = `${pos.latitude.toFixed(6)}, ${pos.longitude.toFixed(6)}`;
+      document.getElementById('btn-register').disabled = false;
+    } catch (err) {
+      showAlert('alert-box', 'Gagal mendapatkan GPS: ' + err.message + '. Mohon izinkan akses lokasi.', 'error');
+      document.getElementById('gps-display').value = 'Gagal mendapatkan lokasi';
+    }
+  })();
+
+  document.getElementById('register-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    clearAlert('alert-box');
+    setLoading('btn-register', true, 'Mendaftarkan ke Blockchain...');
+
+    const productName = document.getElementById('product-name').value.trim();
+    const lat = parseFloat(document.getElementById('gps-lat').value);
+    const lng = parseFloat(document.getElementById('gps-lng').value);
+
+    try {
+      const deviceID = await getDeviceID();
+      const data = await apiFetch('/api/v1/products/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_name:      productName,
+          origin_latitude:   lat,
+          origin_longitude:  lng,
+          device_id:         deviceID,
+        }),
+      });
+
+      document.getElementById('register-form').closest('.card').style.display = 'none';
+      document.getElementById('result-box').style.display = 'block';
+
+      const infoEl = document.getElementById('result-info');
+      const regTime = data.registered_at ? new Date(data.registered_at).toLocaleString('id-ID') : '—';
+      infoEl.innerHTML = `
+        <div class="info-row"><span class="info-label">Nama Produk</span><span class="info-value">${productName}</span></div>
+        <div class="info-row"><span class="info-label">ID Produk</span><span class="info-value" style="font-size:0.75rem;font-family:monospace">${data.product_id}</span></div>
+        <div class="info-row"><span class="info-label">Tx Hash Blockchain</span><span class="info-value" style="font-size:0.72rem;font-family:monospace;color:var(--primary)">${data.tx_hash}</span></div>
+        <div class="info-row"><span class="info-label">Waktu Pendaftaran</span><span class="info-value">${regTime}</span></div>
+      `;
+
+      if (data.qr_download_url) {
+        document.getElementById('qr-img').src = data.qr_download_url;
+        document.getElementById('qr-product-id').textContent = 'ID: ' + data.product_id;
+        document.getElementById('qr-download').href = data.qr_download_url;
+        document.getElementById('qr-box').style.display = 'block';
+      } else {
+        showAlert('alert-box', data.message || 'Produk terdaftar namun QR Code gagal dibuat (Python error).', 'warning');
+      }
+
+    } catch (err) {
+      showAlert('alert-box', err.message, 'error');
+    } finally {
+      setLoading('btn-register', false);
+    }
+  });
+
+  function resetForm() {
+    document.getElementById('result-box').style.display = 'none';
+    document.getElementById('register-form').closest('.card').style.display = 'block';
+    document.getElementById('register-form').reset();
+    document.getElementById('product-name').focus();
+    clearAlert('alert-box');
+  }
+</script>
+</body>
+</html>

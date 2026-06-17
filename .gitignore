@@ -1,0 +1,41 @@
+# Environment & Secrets (JANGAN PERNAH DICOMMIT)
+.env
+.env.local
+.env.production
+**/.env
+**/.env.local
+**/.env.production
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Backend
+backend/bin/
+backend/*.exe
+
+# Python
+python-generator/__pycache__/
+python-generator/**/__pycache__/
+python-generator/*.pyc
+python-generator/output/*.png   # output testing lokal — bukan produksi
+python-generator/.venv/
+python-generator/venv/
+
+# File sensitif
+# Private key wallet TIDAK BOLEH ada di repo dalam bentuk apapun
+*.key
+*.pem
+wallet.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Internal Documentation
+BLOCKCHAIN.md
+TODO.md
+web/README.md

@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCM Blockchain — Dashboard Produsen</title>
+  <meta name="description" content="Dashboard manajemen rantai pasokan untuk Produsen.">
+  <link rel="stylesheet" href="/assets/style.css?v=2">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    .dropdown-content a {
+      transition: all 0.2s ease;
+    }
+
+    .dropdown-content a:hover {
+      background: rgba(37, 99, 235, 0.06) !important;
+    }
+  </style>
+</head>
+
+<body>
+
+  <header class="app-header">
+    <div class="header-left">
+      <a href="/" class="header-logo">
+        <span class="logo-text" style="font-weight: 800; font-size: 1.3rem; letter-spacing: -0.5px;">SCM
+          Blockchain</span>
+      </a>
+      <nav class="main-nav" id="main-nav"></nav>
+    </div>
+    <div class="header-right" id="header-right"></div>
+  </header>
+
+  <div class="page-wrapper-wide">
+
+    <!-- Header Section -->
+    <div class="dashboard-header-section">
+      <h2>Dashboard Produsen</h2>
+      <p>Ringkasan sistem rantai pasokan dan transaksi blockchain terkini.</p>
+    </div>
+
+    <!-- Instant Tracking Card -->
+    <div class="card" style="margin-bottom: 1.5rem; background: var(--surface-1); border: 1px solid var(--border);">
+      <h3 class="card-title" style="margin-bottom: 0.5rem; font-size: 1.2rem; font-weight: 700; color: var(--text);">
+        Lacak Produk Instan (Scan QR & ID)</h3>
+      <p style="font-size:0.875rem; color:var(--text-muted); margin-bottom:1.25rem;">
+        Pindai QR Code atau masukkan ID Produk untuk melacak perjalanan logistik secara instan langsung dari Blockchain.
+      </p>
+
+      <div style="display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; margin-bottom: 1rem;">
+        <input type="text" id="track-id-input" class="form-control" placeholder="Masukkan ID Produk (UUID)..."
+          style="margin: 0;" onkeydown="if(event.key==='Enter') trackProductManual()">
+        <button class="btn btn-primary" onclick="trackProductManual()" style="padding: 0 1.5rem;">Lacak</button>
+      </div>
+
+      <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-success" onclick="startDashboardScan()" style="flex: 1; padding: 0.75rem;">Scan
+          Kamera</button>
+        <label for="dashboard-qr-file" class="btn btn-secondary"
+          style="flex: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0.75rem; margin: 0;">
+          Unggah File QR
+        </label>
+        <input type="file" id="dashboard-qr-file" accept="image/*" style="display: none;"
+          onchange="handleDashboardFile(event)">
+      </div>
+
+      <!-- Scanner Area -->
+      <div id="dashboard-scanner-area" style="display: none; margin-top: 1rem;">
+        <div id="dashboard-reader" style="border-radius: 8px; overflow: hidden; border: 1px solid var(--border);"></div>
+        <button onclick="stopDashboardScan()" class="btn btn-secondary btn-block" style="margin-top: 0.75rem;">
+          Batal / Tutup Kamera
+        </button>
+      </div>
+    </div>
+
+    <!-- Stat Cards -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div>
+          <div class="stat-label">Total Produk</div>
+          <div class="stat-value" id="stat-products">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div>
+          <div class="stat-label">Total Distributor</div>
+          <div class="stat-value" id="stat-distributors">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div>
+          <div class="stat-label">Pemindaian Checkpoint</div>
+          <div class="stat-value" id="stat-scans">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Scans -->
+    <div class="card">
+      <h3 class="card-title" style="color: var(--primary);">Pemindaian Checkpoint Terbaru</h3>
+      <div id="scan-alert"></div>
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Produk</th>
+              <th>Distributor</th>
+              <th>Koordinat GPS</th>
+              <th>Waktu Scan</th>
+              <th>Tx Hash (Blockchain)</th>
+            </tr>
+          </thead>
+          <tbody id="recent-scans-body">
+            <tr>
+              <td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Products List -->
+    <div class="card">
+      <h3 class="card-title" style="color: var(--primary);">Daftar Produk Terdaftar</h3>
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Nama Produk</th>
+              <th>ID Produk</th>
+              <th>Koordinat Asal</th>
+              <th>Terdaftar</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="products-body">
+            <tr>
+              <td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Distributors List -->
+    <div class="card">
+      <h3 class="card-title" style="color: var(--primary);">Daftar Distributor Terdaftar</h3>
+      <div class="table-responsive" style="overflow: visible !important;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Status Perangkat</th>
+              <th>Device ID Terdaftar</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="distributors-body">
+            <tr>
+              <td colspan="4" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Device Audit Logs -->
+    <div class="card">
+      <h3 class="card-title" style="color: var(--primary);">Log Audit Perangkat </h3>
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Distributor</th>
+              <th>Produsen (Aktor)</th>
+              <th>Tipe Aksi</th>
+              <th>Device ID Lama</th>
+              <th>Device ID Baru</th>
+              <th>Waktu Log</th>
+              <th>Tx Hash (Blockchain)</th>
+            </tr>
+          </thead>
+          <tbody id="audit-logs-body">
+            <tr>
+              <td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Producer Audit Logs -->
+    <div class="card" style="margin-top: 1.5rem;">
+      <h3 class="card-title" style="color: var(--primary);">Log Audit Produsen</h3>
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Producer Lama</th>
+              <th>Producer Baru (Distributor Terpilih)</th>
+              <th>Alamat Wallet Baru</th>
+              <th>Waktu Log</th>
+              <th>Tx Hash (Sepolia Blockchain)</th>
+            </tr>
+          </thead>
+          <tbody id="producer-logs-body">
+            <tr>
+              <td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Memuat data...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="/assets/app.js?v=3"></script>
+  <script>
+    renderNav();
+
+    async function loadDashboard() {
+      try {
+        const data = await apiFetch('/api/v1/public/dashboard/stats');
+
+        document.getElementById('stat-products').textContent = data.total_products ?? 0;
+        document.getElementById('stat-distributors').textContent = data.total_distributors ?? 0;
+        document.getElementById('stat-scans').textContent = (data.recent_scans ?? []).length;
+
+        // Recent scans table
+        const tbody = document.getElementById('recent-scans-body');
+        const scans = data.recent_scans || [];
+        if (scans.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada data pemindaian.</td></tr>';
+        } else {
+          tbody.innerHTML = scans.map(s => {
+            const txShort = s.blockchain_tx_hash
+              ? s.blockchain_tx_hash.substring(0, 14) + '...'
+              : '<span class="badge badge-secondary">Mock</span>';
+            return `
+            <tr>
+              <td><strong>${s.product?.product_name || s.product_id}</strong></td>
+              <td>${s.distributor?.username || s.distributor_id}</td>
+              <td style="font-family:monospace; font-size:0.8rem;">${s.latitude.toFixed(5)}, ${s.longitude.toFixed(5)}</td>
+              <td style="font-size:0.82rem; color:var(--text-muted);">${new Date(s.scan_timestamp).toLocaleString('id-ID')}</td>
+              <td>
+                <span style="font-family:monospace; font-size:0.75rem; color:var(--primary);" title="${s.blockchain_tx_hash || ''}">${txShort}</span>
+              </td>
+            </tr>`;
+          }).join('');
+        }
+      } catch (err) {
+        showAlert('scan-alert', 'Gagal memuat data dashboard: ' + err.message, 'error');
+      }
+    }
+
+    async function loadProducts() {
+      try {
+        const data = await apiFetch('/api/v1/public/products');
+        const tbody = document.getElementById('products-body');
+        const products = data.data || [];
+        if (products.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada produk terdaftar. <a href="/register" style="color:var(--primary)">Daftarkan sekarang</a>.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = products.map(p => `
+        <tr>
+          <td><strong>${p.product_name}</strong></td>
+          <td style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);">${p.id}</td>
+          <td style="font-family:monospace; font-size:0.8rem;">${p.origin_latitude.toFixed(5)}, ${p.origin_longitude.toFixed(5)}</td>
+          <td style="font-size:0.82rem; color:var(--text-muted);">${new Date(p.registered_at).toLocaleString('id-ID')}</td>
+          <td>
+            <a href="/timeline?id=${p.id}" class="btn btn-sm btn-secondary">Lacak</a>
+            ${p.qr_download_url ? `<a href="${p.qr_download_url}" class="btn btn-sm btn-outline" style="margin-left:0.4rem" download>QR</a>` : ''}
+          </td>
+        </tr>
+      `).join('');
+      } catch (err) {
+        document.getElementById('products-body').innerHTML =
+          `<tr><td colspan="5" style="color:var(--danger); text-align:center; padding:2rem;">Gagal memuat: ${err.message}</td></tr>`;
+      }
+    }
+
+    async function loadDistributors() {
+      try {
+        const data = await apiFetch('/api/v1/public/distributors');
+        const tbody = document.getElementById('distributors-body');
+        const users = data.data || [];
+        const isProducer = getRole() === 'PRODUCER';
+
+        if (users.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada distributor terdaftar.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = users.map(user => {
+          let actionHtml = '<span style="color:var(--text-muted); font-size:0.85rem;">—</span>';
+          if (isProducer) {
+            actionHtml = `
+            <div class="action-dropdown" style="position: relative; display: inline-block;">
+              <button class="btn btn-sm btn-secondary" onclick="toggleActionMenu(event, '${user.id}')" style="display:flex; align-items:center; gap:0.4rem; padding: 0.4rem 0.8rem;">
+                Aksi <span style="font-size:0.5rem; transition: transform 0.2s;">▼</span>
+              </button>
+              <div id="dropdown-${user.id}" class="dropdown-content" style="display: none; position: absolute; right: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); z-index: 100; min-width: 160px; overflow: hidden; padding: 0.25rem 0; text-align: left;">
+                ${user.registered_device_id
+                ? `<a href="#" onclick="event.preventDefault(); resetDevice('${user.id}', '${user.username}')" style="display: block; padding: 0.6rem 1rem; color: var(--danger); text-decoration: none; font-size: 0.85rem; border-bottom: 1px solid var(--border); font-weight: 500;">Reset Perangkat</a>`
+                : ''
+              }
+                <a href="#" onclick="event.preventDefault(); openPromoteModal('${user.id}', '${user.username}')" style="display: block; padding: 0.6rem 1rem; color: var(--primary); text-decoration: none; font-size: 0.85rem; font-weight: 500;">Jadikan Producer</a>
+              </div>
+            </div>`;
+          }
+          return `
+          <tr>
+            <td><strong>${user.username}</strong></td>
+            <td>
+              ${user.registered_device_id
+              ? '<span class="badge badge-success">Terikat</span>'
+              : '<span class="badge badge-secondary">Menunggu Scan Pertama</span>'}
+            </td>
+            <td style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);" title="${user.registered_device_id || ''}">
+              ${user.registered_device_id ? user.registered_device_id.substring(0, 16) + '...' : '—'}
+            </td>
+            <td>${actionHtml}</td>
+          </tr>`;
+        }).join('');
+      } catch (err) {
+        document.getElementById('distributors-body').innerHTML =
+          `<tr><td colspan="5" style="color:var(--danger); text-align:center; padding:2rem;">Gagal memuat: ${err.message}</td></tr>`;
+      }
+    }
+
+    async function resetDevice(userId, username) {
+      if (!confirm(`Reset perangkat untuk "${username}"?\n\nDistributor harus scan ulang di HP baru untuk melakukan binding kembali.`)) return;
+
+      try {
+        await apiFetch('/api/v1/devices/reset', {
+          method: 'POST',
+          body: JSON.stringify({ distributor_id: userId }),
+        });
+        showAlert('scan-alert', `Perangkat ${username} berhasil di-reset. Distributor dapat menggunakan HP baru.`, 'success');
+        loadDistributors();
+        loadAuditLogs();
+      } catch (err) {
+        showAlert('scan-alert', 'Gagal mereset perangkat: ' + err.message, 'error');
+      }
+    }
+
+    async function loadAuditLogs() {
+      try {
+        const data = await apiFetch('/api/v1/public/devices/logs');
+        const tbody = document.getElementById('audit-logs-body');
+        const logs = data.data || [];
+
+        if (logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada log audit perangkat.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = logs.map(l => {
+          const txShort = l.blockchain_tx_hash
+            ? l.blockchain_tx_hash.substring(0, 14) + '...'
+            : '—';
+          return `
+          <tr>
+            <td><strong>${l.distributor?.username || l.distributor_id}</strong></td>
+            <td>${l.producer?.username || l.action_by_producer_id}</td>
+            <td><span class="badge ${l.action_type === 'RESET' ? 'badge-danger' : 'badge-blue'}">${l.action_type}</span></td>
+            <td style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);" title="${l.old_device_id || ''}">
+              ${l.old_device_id ? l.old_device_id.substring(0, 12) + '...' : '—'}
+            </td>
+            <td style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);" title="${l.new_device_id || ''}">
+              ${l.new_device_id ? l.new_device_id.substring(0, 12) + '...' : '—'}
+            </td>
+            <td style="font-size:0.82rem; color:var(--text-muted);">${new Date(l.action_at).toLocaleString('id-ID')}</td>
+            <td>
+              <span style="font-family:monospace; font-size:0.75rem; color:var(--primary);" title="${l.blockchain_tx_hash || ''}">${txShort}</span>
+            </td>
+          </tr>`;
+        }).join('');
+      } catch (err) {
+        document.getElementById('audit-logs-body').innerHTML =
+          `<tr><td colspan="7" style="color:var(--danger); text-align:center; padding:2rem;">Gagal memuat: ${err.message}</td></tr>`;
+      }
+    }
+
+    function toggleActionMenu(event, userId) {
+      event.stopPropagation();
+      document.querySelectorAll('.dropdown-content').forEach(d => {
+        if (d.id !== `dropdown-${userId}`) d.style.display = 'none';
+      });
+      document.querySelectorAll('.table-responsive').forEach(tr => {
+        tr.style.paddingBottom = '0px';
+      });
+
+      const menu = document.getElementById(`dropdown-${userId}`);
+      const tableResp = menu.closest('.table-responsive');
+
+      if (menu.style.display === 'none' || menu.style.display === '') {
+        menu.style.display = 'block';
+        if (tableResp) {
+          tableResp.style.transition = 'padding-bottom 0.25s ease';
+          tableResp.style.paddingBottom = '110px';
+        }
+      } else {
+        menu.style.display = 'none';
+        if (tableResp) {
+          tableResp.style.paddingBottom = '0px';
+        }
+      }
+    }
+
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.dropdown-content').forEach(d => d.style.display = 'none');
+      document.querySelectorAll('.table-responsive').forEach(tr => {
+        tr.style.paddingBottom = '0px';
+      });
+    });
+
+    function openPromoteModal(userId, username) {
+      document.getElementById('promote-dist-id').value = userId;
+      document.getElementById('promote-dist-username').textContent = username;
+      document.getElementById('promote-wallet-address').value = '';
+      document.getElementById('promote-modal').style.display = 'flex';
+    }
+
+    function closePromoteModal() {
+      document.getElementById('promote-modal').style.display = 'none';
+    }
+
+    async function submitPromoteToProducer() {
+      const distId = document.getElementById('promote-dist-id').value;
+      const username = document.getElementById('promote-dist-username').textContent;
+      const walletAddr = document.getElementById('promote-wallet-address').value.trim();
+      const deviceID = await getDeviceID();
+
+      if (!walletAddr.startsWith('0x') || walletAddr.length !== 42) {
+        alert('Masukkan alamat wallet Ethereum (Sepolia) yang valid (42 karakter diawali dengan 0x)!');
+        return;
+      }
+
+      if (!confirm(`Konfirmasi Transfer Peran:\n\nDistributor "${username}" akan menjadi Producer Baru.\nAnda akan didegradasi menjadi Distributor.\n\nApakah Anda yakin ingin melanjutkan swap peran ini?`)) {
+        return;
+      }
+
+      const btn = document.querySelector('#promote-modal .btn-primary');
+      const oldText = btn.textContent;
+      btn.textContent = 'Memproses di Blockchain...';
+      btn.disabled = true;
+
+      try {
+        const res = await apiFetch('/api/v1/devices/promote-to-producer', {
+          method: 'POST',
+          body: JSON.stringify({
+            distributor_id: distId,
+            wallet_address: walletAddr,
+            device_id: deviceID
+          })
+        });
+
+        closePromoteModal();
+        showAlert('scan-alert', `Sukses! Peran Producer berhasil dipindahkan. Hash Transaksi: ${res.tx_hash}`, 'success');
+
+        alert('Swap peran berhasil! Anda didegradasi menjadi Distributor. Halaman akan dimuat ulang untuk memperbarui hak akses Anda.');
+        logout();
+      } catch (err) {
+        showAlert('scan-alert', 'Gagal memindahkan peran Producer: ' + err.message, 'error');
+      } finally {
+        btn.textContent = oldText;
+        btn.disabled = false;
+      }
+    }
+
+    async function loadProducerLogs() {
+      try {
+        const data = await apiFetch('/api/v1/public/producers/logs');
+        const tbody = document.getElementById('producer-logs-body');
+        const logs = data.data || [];
+        if (logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Belum ada riwayat swap peran.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = logs.map(l => {
+          const txShort = l.blockchain_tx_hash
+            ? l.blockchain_tx_hash.substring(0, 14) + '...'
+            : '—';
+          const etherscanLink = l.blockchain_tx_hash && l.blockchain_tx_hash.startsWith('0x') && !l.blockchain_tx_hash.endsWith('PROMOTE')
+            ? `https://sepolia.etherscan.io/tx/${l.blockchain_tx_hash}`
+            : '#';
+
+          return `
+          <tr>
+            <td><strong>${l.old_producer?.username || l.old_producer_id}</strong></td>
+            <td><strong>${l.new_producer?.username || l.new_producer_id}</strong></td>
+            <td style="font-family:monospace; font-size:0.8rem; color:var(--text-muted);">${l.wallet_address}</td>
+            <td style="font-size:0.82rem; color:var(--text-muted);">${new Date(l.action_at).toLocaleString('id-ID')}</td>
+            <td>
+              ${etherscanLink !== '#'
+              ? `<a href="${etherscanLink}" target="_blank" style="font-family:monospace; font-size:0.75rem; color:var(--primary); text-decoration:underline;">${txShort}</a>`
+              : `<span style="font-family:monospace; font-size:0.75rem; color:var(--text-muted);">${txShort}</span>`}
+            </td>
+          </tr>`;
+        }).join('');
+      } catch (err) {
+        document.getElementById('producer-logs-body').innerHTML =
+          `<tr><td colspan="5" style="color:var(--danger); text-align:center; padding:2rem;">Gagal memuat log audit produsen: ${err.message}</td></tr>`;
+      }
+    }
+
+    // ─── Instant Tracking Functions ─────────────────────────
+    let dashboardScanner = null;
+
+    function trackProductManual() {
+      const val = document.getElementById('track-id-input').value.trim();
+      if (!val) {
+        alert('Mohon masukkan ID Produk terlebih dahulu.');
+        return;
+      }
+      processTrackingInput(val);
+    }
+
+    function startDashboardScan() {
+      document.getElementById('dashboard-scanner-area').style.display = 'block';
+
+      dashboardScanner = new Html5Qrcode("dashboard-reader");
+      dashboardScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: 250 },
+        async (decodedText) => {
+          stopDashboardScan();
+          await processTrackingInput(decodedText);
+        },
+        () => { }
+      ).catch(err => {
+        alert('Gagal membuka kamera: ' + err);
+        stopDashboardScan();
+      });
+    }
+
+    function stopDashboardScan() {
+      if (dashboardScanner) {
+        dashboardScanner.stop().then(() => {
+          document.getElementById('dashboard-scanner-area').style.display = 'none';
+        }).catch(err => {
+          console.error(err);
+        });
+      } else {
+        document.getElementById('dashboard-scanner-area').style.display = 'none';
+      }
+    }
+
+    async function handleDashboardFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const html5QrCode = new Html5Qrcode("dashboard-reader");
+      try {
+        const decodedText = await html5QrCode.scanFile(file, false);
+        await processTrackingInput(decodedText);
+      } catch (err) {
+        alert('Gagal memindai gambar: QR Code tidak terdeteksi.');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function isUUID(str) {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      return uuidRegex.test(str.trim());
+    }
+
+    async function processTrackingInput(inputStr) {
+      const cleanStr = inputStr.trim();
+      if (!cleanStr) return;
+
+      try {
+        let productId = cleanStr;
+        if (!isUUID(cleanStr)) {
+          const data = await apiFetch('/api/v1/public/decode-qr', {
+            method: 'POST',
+            body: JSON.stringify({ qr_payload: cleanStr }),
+          });
+          productId = data.product_id;
+        }
+        window.location.href = '/timeline?id=' + productId;
+      } catch (err) {
+        alert('Data tidak valid atau gagal didekripsi: ' + err.message);
+      }
+    }
+
+    loadDashboard();
+    loadProducts();
+    loadDistributors();
+    loadAuditLogs();
+    loadProducerLogs();
+  </script>
+
+  <!-- Promote Modal -->
+  <div id="promote-modal" class="modal"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter:blur(8px); justify-content:center; align-items:center; z-index:9999;">
+    <div class="glass-card"
+      style="width:90%; max-width:480px; padding:2rem; background:rgba(26, 26, 36, 0.95); border:1px solid rgba(255,255,255,0.1); border-radius:16px; box-shadow:0 8px 32px rgba(0,0,0,0.4); text-align:left;">
+      <h3 style="margin-top:0; margin-bottom:1rem; color:var(--primary); font-size:1.4rem;">Promosikan Distributor</h3>
+      <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:1.5rem; line-height:1.4;">
+        Anda akan mentransfer peran <strong>Producer Utama</strong> kepada distributor <strong
+          id="promote-dist-username">...</strong>.
+        <br><br>
+        <span style="color:var(--danger); font-weight:bold;">PERINGATAN:</span> Setelah berhasil, peran akun Anda
+        sendiri akan didegradasi menjadi <strong>Distributor</strong> dan Anda akan dialihkan keluar (logout) secara
+        otomatis.
+      </p>
+
+      <input type="hidden" id="promote-dist-id">
+
+      <div class="form-group" style="margin-bottom:1.5rem;">
+        <label for="promote-wallet-address"
+          style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:0.5rem; color:var(--text-light);">Alamat
+          Wallet Ethereum
+          (Sepolia):</label>
+        <input type="text" id="promote-wallet-address" placeholder="0x..."
+          style="width:100%; padding:0.8rem; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:8px; color:var(--text-light); font-family:monospace; font-size:0.9rem;">
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:0.8rem;">
+        <button onclick="closePromoteModal()" class="btn btn-secondary" style="padding:0.6rem 1.2rem;">Batal</button>
+        <button onclick="submitPromoteToProducer()" class="btn btn-primary"
+          style="padding:0.6rem 1.2rem; background:var(--primary);">Konfirmasi & Tukar Peran</button>
+      </div>
+    </div>
+  </div>
+</body>
+
+</html>

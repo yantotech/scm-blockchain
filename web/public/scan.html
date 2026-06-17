@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCM Blockchain — Pemindaian QR</title>
+  <link rel="stylesheet" href="/assets/style.css?v=2">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+
+<body>
+
+  <header class="app-header">
+    <div class="header-left">
+      <a href="/" class="header-logo">
+        <span class="logo-text" style="font-weight: 800; font-size: 1.3rem; letter-spacing: -0.5px;">SCM
+          Blockchain</span>
+      </a>
+      <nav class="main-nav" id="main-nav"></nav>
+    </div>
+    <div class="header-right" id="header-right"></div>
+  </header>
+
+  <div class="page-wrapper">
+    <div class="card">
+      <h2 class="card-title">Pemindaian QR di Lapangan</h2>
+      <div id="alert-box"></div>
+
+      <!-- Info perangkat & GPS -->
+      <div class="device-info-box">
+        <div class="info-row" style="border:none; padding:0.15rem 0">
+          <span class="info-label">ID Perangkat</span>
+          <span class="info-value" id="device-id-display"
+            style="font-family:monospace; font-size:0.78rem">Memuat...</span>
+        </div>
+        <div class="info-row" style="border:none; padding:0.15rem 0">
+          <span class="info-label">Lokasi GPS</span>
+          <span class="info-value" id="gps-display">Memuat...</span>
+        </div>
+      </div>
+
+      <!-- Kontrol scan -->
+      <div id="scan-controls">
+        <!-- Input ID Manual -->
+        <div class="form-group"
+          style="margin-bottom: 1.25rem; border-bottom: 1px solid var(--border); padding-bottom: 1.25rem;">
+          <label for="manual-product-id"
+            style="font-weight: 600; font-size: 0.9rem; color: var(--text-muted); display: block; margin-bottom: 0.5rem;">Input
+            ID Produk Manual (Jika QR Rusak)</label>
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 0.75rem;">
+            <input type="text" id="manual-product-id" class="form-control"
+              placeholder="Contoh: 550e8400-e29b-41d4-a716-446655440000" style="margin: 0;"
+              onkeydown="if(event.key==='Enter') submitManualId()">
+            <button id="btn-submit-manual" class="btn btn-primary" onclick="submitManualId()" style="padding: 0 1.5rem;"
+              disabled>Submit</button>
+          </div>
+        </div>
+
+        <button id="btn-start-scan" class="btn btn-primary btn-block" onclick="startScanner()" disabled
+          style="font-size:1rem; padding:0.875rem; margin-bottom: 0.75rem;">
+          Mulai Pemindaian Kamera
+        </button>
+
+        <div class="file-upload-wrapper" style="margin-bottom: 0.75rem;">
+          <label for="qr-file-input" class="btn btn-success btn-block"
+            style="display:flex; align-items:center; justify-content:center; gap:0.5rem; padding:0.875rem; cursor:pointer; background:var(--surface-2); border:1.5px dashed var(--border); border-radius:var(--radius-sm); font-size:0.95rem; font-weight:600; color:var(--text); width:100%; box-sizing:border-box;">
+            Pilih / Unggah Gambar QR Code
+          </label>
+          <input type="file" id="qr-file-input" accept="image/*" style="display:none;"
+            onchange="handleFileSelect(event)">
+        </div>
+      </div>
+
+      <!-- Area scanner kamera -->
+      <div id="scanner-container" style="display:none; margin-top:1rem">
+        <div id="reader"></div>
+        <button class="btn btn-secondary btn-block" style="margin-top:1rem" onclick="stopScanner()">Batal Scan</button>
+      </div>
+
+      <!-- Loading -->
+      <div id="loading-box" style="display:none; margin-top:1rem">
+        <div class="alert alert-info">Memproses hasil pindaian... Mohon tunggu.</div>
+      </div>
+    </div>
+
+    <!-- Hasil scan berhasil -->
+    <div id="result-box" style="display:none">
+      <div class="card">
+        <h2 class="card-title">Pemindaian Berhasil</h2>
+        <div id="result-info"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-top:1.25rem;">
+          <button onclick="resetScan()" class="btn btn-primary">Pindai Lagi</button>
+          <a href="/timeline" class="btn btn-secondary" id="btn-goto-timeline">Lihat Timeline</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    if (!requireAuth('DISTRIBUTOR')) { /* stop */ }
+    renderNav();
+
+    let deviceId = '';
+    let gpsData = null;
+    let scanner = null;
+    let isReady = false;
+    let lastProductId = '';
+
+    async function init() {
+      try {
+        deviceId = await getDeviceId();
+        document.getElementById('device-id-display').textContent = deviceId.substring(0, 24) + '...';
+      } catch {
+        document.getElementById('device-id-display').textContent = 'Gagal mendapatkan ID';
+      }
+
+      try {
+        gpsData = await getCurrentPosition();
+        document.getElementById('gps-display').textContent =
+          `${gpsData.latitude.toFixed(6)}, ${gpsData.longitude.toFixed(6)}`;
+      } catch (err) {
+        showAlert('alert-box', 'Gagal mendapatkan GPS: ' + err.message, 'error');
+        document.getElementById('gps-display').textContent = 'Gagal';
+      }
+
+      if (deviceId && gpsData) {
+        document.getElementById('btn-start-scan').disabled = false;
+        document.getElementById('btn-submit-manual').disabled = false;
+        isReady = true;
+      }
+    }
+
+    init();
+
+    function startScanner() {
+      document.getElementById('scanner-container').style.display = 'block';
+      document.getElementById('scan-controls').style.display = 'none';
+      clearAlert('alert-box');
+
+      scanner = new Html5QrcodeScanner('reader', { fps: 10, qrbox: { width: 280, height: 280 } });
+      scanner.render(
+        (decodedText) => { stopScanner(); submitPayload(decodedText); },
+        () => { }
+      );
+    }
+
+    function stopScanner() {
+      if (scanner) { scanner.clear().catch(() => { }); scanner = null; }
+      document.getElementById('scanner-container').style.display = 'none';
+      document.getElementById('scan-controls').style.display = 'block';
+    }
+
+    async function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      if (!isReady) { showAlert('alert-box', 'Data GPS atau Device ID belum siap.', 'error'); return; }
+
+      clearAlert('alert-box');
+      document.getElementById('scan-controls').style.display = 'none';
+      document.getElementById('loading-box').style.display = 'block';
+
+      // Buat reader temporer untuk memindai file gambar secara lokal di browser
+      const html5QrCode = new Html5Qrcode("reader");
+      try {
+        const decodedText = await html5QrCode.scanFile(file, false);
+        await submitPayload(decodedText);
+      } catch (err) {
+        document.getElementById('loading-box').style.display = 'none';
+        document.getElementById('scan-controls').style.display = 'block';
+        showAlert('alert-box', 'Gagal memindai gambar: QR Code tidak terdeteksi. Pastikan file gambar Anda berkualitas baik.', 'error');
+      } finally {
+        // Reset input agar bisa upload file yang sama jika diinginkan
+        event.target.value = '';
+      }
+    }
+
+    function submitManualId() {
+      const val = document.getElementById('manual-product-id').value.trim();
+      if (!val) {
+        showAlert('alert-box', 'Mohon masukkan ID Produk terlebih dahulu.', 'error');
+        return;
+      }
+
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(val)) {
+        showAlert('alert-box', 'ID Produk harus berupa UUID yang valid (contoh: 550e8400-e29b-41d4-a716-446655440000).', 'error');
+        return;
+      }
+
+      submitPayload(val);
+    }
+
+    async function submitPayload(qrPayload) {
+      if (!isReady) { showAlert('alert-box', 'Data GPS atau Device ID belum siap.', 'error'); return; }
+
+      document.getElementById('scan-controls').style.display = 'none';
+      document.getElementById('loading-box').style.display = 'block';
+      clearAlert('alert-box');
+
+      try {
+        const data = await apiFetch('/api/v1/scans/record', {
+          method: 'POST',
+          body: JSON.stringify({
+            qr_payload: qrPayload,
+            device_id: deviceId,
+            latitude: gpsData.latitude,
+            longitude: gpsData.longitude,
+          }),
+        });
+
+        document.getElementById('loading-box').style.display = 'none';
+        document.getElementById('result-box').style.display = 'block';
+
+        // Ambil product_id dari hasil decode untuk link timeline
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (uuidRegex.test(qrPayload)) {
+          lastProductId = qrPayload;
+          document.getElementById('btn-goto-timeline').href = '/timeline?id=' + lastProductId;
+        } else {
+          try {
+            const decoded = await apiFetch('/api/v1/public/decode-qr', {
+              method: 'POST',
+              body: JSON.stringify({ qr_payload: qrPayload }),
+            });
+            lastProductId = decoded.product_id;
+            document.getElementById('btn-goto-timeline').href = '/timeline?id=' + lastProductId;
+          } catch { }
+        }
+
+        document.getElementById('result-info').innerHTML = `
+        <div class="alert alert-success">Lokasi produk berhasil diperbarui di blockchain.</div>
+        <div class="info-row"><span class="info-label">Nama Produk</span><span class="info-value">${data.product || '-'}</span></div>
+        <div class="info-row"><span class="info-label">Koordinat GPS</span><span class="info-value" style="font-family:monospace;font-size:0.8rem">${gpsData.latitude.toFixed(6)}, ${gpsData.longitude.toFixed(6)}</span></div>
+        <div class="info-row"><span class="info-label">Waktu Scan</span><span class="info-value">${new Date(data.scan_time).toLocaleString('id-ID')}</span></div>
+        <div class="info-row"><span class="info-label">Tx Hash</span><span class="info-value" style="font-size:0.72rem;font-family:monospace;color:var(--primary)">${data.tx_hash}</span></div>
+      `;
+
+      } catch (err) {
+        document.getElementById('loading-box').style.display = 'none';
+        document.getElementById('scan-controls').style.display = 'block';
+        showAlert('alert-box', err.message, 'error');
+      }
+    }
+
+    function resetScan() {
+      document.getElementById('result-box').style.display = 'none';
+      document.getElementById('scan-controls').style.display = 'block';
+      document.getElementById('manual-product-id').value = '';
+      clearAlert('alert-box');
+      lastProductId = '';
+      document.getElementById('btn-goto-timeline').href = '/timeline';
+    }
+  </script>
+</body>
+
+</html>
